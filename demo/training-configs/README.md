@@ -12,7 +12,7 @@
 
 `records`可为相对配置文件的路径或绝对路径；`null`表示无资格。记录缺失/损坏与合法的无资格配置不同，前者报错停止，后者走原生。配置未知字段、算子名、类型错误也停止。运行时异常不重试原生。
 
-通过[官方环境case](../../cases/ascend-official-unary/README.md)执行，增加：
+通过协调仓的[官方环境case](https://github.com/FlagRT/runtime-team/blob/2409163/dev/framework-adapter/cases/ascend-official-unary/README.md)执行，增加：
 
 ```text
 --stage dc-train --device <空闲物理设备A> --second-device <空闲物理设备B>

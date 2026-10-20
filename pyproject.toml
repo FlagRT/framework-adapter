@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "flagrt-framework-adapter"
+version = "0.2.0"
+description = "Experimental fail-closed eager operator adapter; no kernels bundled"
+requires-python = ">=3.10"
+
+[project.scripts]
+flagrt-adapter-train = "flagrt_adapter.train_cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

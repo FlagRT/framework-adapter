@@ -8,12 +8,16 @@ from .records import load_records
 def load_config(path):
     path = Path(path).resolve()
     data = json.loads(path.read_text())
-    if not isinstance(data, dict) or set(data) != {'schema','enabled','operators','records'}:
-        raise ValueError('Expected schema/enabled/operators/records')
-    if type(data['schema']) is not int or data['schema'] != 1 or type(data['enabled']) is not bool:
+    if not isinstance(data, dict) or set(data)-{'schema','enabled','operators','records','require_target'} or not {'schema','enabled','operators','records'} <= set(data):
+        raise ValueError('Expected schema/enabled/operators/records and optional require_target')
+    if type(data['schema']) is not int or data['schema'] not in (1, 2) or type(data['enabled']) is not bool:
         raise ValueError('Invalid schema or enabled switch')
-    if not isinstance(data['operators'],dict) or set(data['operators'])-{'silu','sigmoid'}:
-        raise ValueError('Only explicit silu/sigmoid entry points supported')
+    if 'require_target' in data and (data['schema'] != 2 or type(data['require_target']) is not bool):
+        raise ValueError('require_target is a schema 2 boolean')
+    if data.get('require_target') and (not data['enabled'] or not data['operators']):
+        raise ValueError('Target required but disabled or empty')
+    if not isinstance(data['operators'],dict) or set(data['operators'])-{'silu','sigmoid','tanh'}:
+        raise ValueError('Only explicit silu/sigmoid/tanh entry points supported')
     for name,spec in data['operators'].items():
         if not isinstance(spec,dict) or set(spec) != {'shapes','dtypes'}:
             raise ValueError('Each operator needs shapes and dtypes')

@@ -9,9 +9,11 @@ from pathlib import Path
 import subprocess
 import sys
 from collections import Counter
+from flagrt_adapter.step_guard import StepCoordinator, TrainingStepGuard
 
 from flagrt_adapter.config import load_config
 from flagrt_adapter import Environment
+from flagrt_adapter.startup import provider_precheck, package_identity
 
 ENTRY_SHA='ecc84d076a2b6d3716d6d48052c09fdf5fb43f94df6a97e22ace015db2e481b4'
 
@@ -27,6 +29,8 @@ def main():
         p.error('Training entry changed; review it before updating the pinned hash')
     if int(os.environ.get('WORLD_SIZE','0'))!=2 or os.environ.get('DC_BACKEND')!='ascend':
         p.error('Current integration is qualified only for two-rank ascend training')
+    if int(os.environ.get('LOCAL_WORLD_SIZE','0'))!=2 or int(os.environ.get('GROUP_RANK','0'))!=0:
+        p.error('Step guard supports one host with two local ranks only')
     rank=int(os.environ['RANK'])
     local_rank=int(os.environ['LOCAL_RANK'])
     output=Path(os.environ['DC_OUT_DIR'])
@@ -46,14 +50,13 @@ def main():
     torch.use_deterministic_algorithms(True)
     gems=None
     revision=triton_version=compiler='unavailable'
-    if config['enabled']:
+    provider_reason=provider_precheck(config,os.environ.get('FLAGRT_VERIFIED_IMAGE_ID',''))
+    identity=None
+    if config['enabled'] and provider_reason is None:
         import flag_gems as gems
         import triton
-        source=str(Path(gems.__file__).resolve().parents[2])
-        git=['git','-c','safe.directory='+source,'-C',source]
-        revision=subprocess.check_output(git+['rev-parse','HEAD'],text=True).strip()
-        if subprocess.check_output(git+['status','--porcelain','--untracked-files=no'],text=True).strip():
-            p.error('Dirty FlagGems source')
+        revision,identity=package_identity(gems.__file__)
+        identity.update(gems_file=str(gems.__file__),triton_file=str(triton.__file__))
         triton_version=triton.__version__
         builds=[]
         for name in ('flagtree','triton-ascend'):
@@ -66,16 +69,21 @@ def main():
     class Handler(logging.Handler):
         def emit(self,record):
             message=record.getMessage()
-            if message in {f'GEMS {op} {stage}' for op in ('SILU','SIGMOID') for stage in ('FORWARD','BACKWARD')}:
+            if message in {f'GEMS {op} {stage}' for op in ('SILU','SIGMOID','TANH') for stage in ('FORWARD','BACKWARD')}:
                 hits[message]+=1
     handler=Handler(); logger=logging.getLogger('flag_gems')
     logger.setLevel(logging.DEBUG); logger.addHandler(handler)
     from flagrt_adapter.training import execute_training
-    try:
-        execute_training(entry,config,records,actual,runtime,gems,report_path)
+    def validate():
         upstream=json.loads((output/f'train_leg_result_rank{rank}.json').read_text())
         if upstream['verdict']!='TRAIN_LEG_PASS':
             raise RuntimeError('Upstream training verdict failed; see its result')
+        return {'verdict':upstream['verdict'],'path':f'train_leg_result_rank{rank}.json'}
+    try:
+        coordinator=StepCoordinator(output/'step-control',rank,run_id=os.environ.get('TORCHELASTIC_RUN_ID',''))
+        with TrainingStepGuard(torch,lambda: runtime.synchronize(local_rank),coordinator):
+            execute_training(entry,config,records,actual,runtime,gems,report_path,
+                             provider_reason=provider_reason,validate=validate,identity=identity)
         print(f'ADAPTER_TRAIN_PASS rank={rank}',flush=True)
     finally:
         logger.removeHandler(handler)

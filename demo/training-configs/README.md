@@ -22,4 +22,6 @@
 
 每组使用独立容器、相同模型和固定随机token，确定性模式、3步、AdamW；不修改上游训练脚本。入口哈希变更会拒绝运行，需重新审阅后更新，不能跳过校验。
 
-`adapter_rank*.json`只说明适配作用域执行情况；最终必须同时检查上游6项判据和真实GEMS内核日志，汇总以`result.json`及`summary.json`为准。不以loss下降代替算子数值一致性，也不以本次3步代替长训练验收。
+0.3.0.dev0的CLI在写`adapter_rank*.json`的PASS前核对上游TRAIN_LEG_PASS；集成汇总仍检查上游6项判据和真实GEMS内核日志。不以loss下降代替算子数值一致性，也不以3步代替长训练验收。
+
+新增schema 2可选字段`require_target: true`：所选算子不合格时BLOCKED，不自动改为原生。现有三个schema 1示例保留兼容行为。严格模式完整示例见strict.json；该配置不会自行生成资格，记录缺失应报错。

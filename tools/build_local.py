@@ -12,7 +12,8 @@ import sys
 
 
 TESTS = ("test_silu_policy.py", "test_silu_training_adapter.py",
-         "test_admission_records.py", "test_multi_operator.py", "test_training_config.py")
+         "test_admission_records.py", "test_multi_operator.py", "test_training_config.py",
+         "test_startup.py", "test_model_safety.py", "test_step_guard.py")
 COMPAT = ("_adapter_package.py", "silu_policy.py", "silu_training_adapter.py", "admission_records.py")
 
 
@@ -53,6 +54,8 @@ def main():
             shutil.copy2(root / "probes" / name, source / "probes" / name)
         shutil.copytree(root / "demo", source / "demo")
         shutil.copy2(root / "PACKAGE.md", source / "PACKAGE.md")
+        for name in ("README.md", "RELEASE.md"):
+            shutil.copy2(root / name, source / name)
         (source / "docs").mkdir()
         shutil.copy2(root / "docs/资格验证与审核流程.md", source / "docs/资格验证与审核流程.md")
         tests = output / "tests"

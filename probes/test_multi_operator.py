@@ -50,11 +50,12 @@ class MultiOperatorTests(unittest.TestCase):
                 dy = torch.randn_like(x)
                 expected = func(x)
                 expected_grad, = torch.autograd.grad(expected, x, dy)
-                with self.adapter(("sigmoid",)):
+                with self.adapter(("sigmoid",)) as scope:
                     result = func(input=x)
                     grad, = torch.autograd.grad(result, x, dy)
                 torch.testing.assert_close(result, expected, atol=0, rtol=0)
                 torch.testing.assert_close(grad, expected_grad, atol=0, rtol=0)
+                self.assertEqual(scope.operator_counts[("sigmoid","flaggems","backward","completed")],1)
 
     def test_absent_operator_stays_native(self):
         with self.adapter(("silu",)) as adapter:

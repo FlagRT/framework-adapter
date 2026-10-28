@@ -15,6 +15,7 @@ import torch.nn.functional as F
 from torch.overrides import TorchFunctionMode
 
 from .policy import InputSpec
+from .startup import TargetBlocked
 
 
 _lock = threading.Lock()
@@ -23,14 +24,14 @@ _signature = inspect.signature(F.silu)
 
 
 class ElementwiseAdapter(TorchFunctionMode):
-    """SiLU and sigmoid share admission, registration lifetime and failure policy.
+    """Unary ops share admission, registration lifetime and failure policy.
 
-    Sigmoid backward takes saved OUTPUT; SiLU backward takes saved INPUT.
+    Sigmoid/tanh backward take saved OUTPUT; SiLU takes saved INPUT.
     Supports only the explicit eager public entry points below, not all ATen calls.
     """
     def __init__(self, policies, environment, runtime, gems):
         super().__init__()
-        if set(policies) - {"silu", "sigmoid"}:
+        if set(policies) - {"silu", "sigmoid", "tanh"}:
             raise ValueError("Unsupported operator")
         for name, policy in policies.items():
             if getattr(policy, "operator", None) != name:
@@ -48,6 +49,12 @@ class ElementwiseAdapter(TorchFunctionMode):
         self.counts[(backend, stage, reason)] += 1
         self.operator_counts[(operator, backend, stage, reason)] += 1
         self.events.append(dict(operator=operator, backend=backend, stage=stage, reason=reason))
+
+    def native_reason(self, reason, operator):
+        if getattr(self.policies.get(operator), 'strict', False):
+            self.failed = True
+            raise TargetBlocked(f'{operator}: {reason}')
+        self.record('native', 'forward', reason, operator)
 
     def check(self, backward_worker=False):
         # Accelerator autograd runs callbacks on its own engine thread. The
@@ -112,7 +119,9 @@ class ElementwiseAdapter(TorchFunctionMode):
 
     def __torch_function__(self, func, types, args=(), kwargs=None):
         kwargs = kwargs or {}
-        operator = {F.silu: "silu", F.sigmoid: "sigmoid", torch.sigmoid: "sigmoid"}.get(func)
+        operator = {F.silu: "silu", F.sigmoid: "sigmoid", torch.sigmoid: "sigmoid",
+                    F.tanh: "tanh", torch.tanh: "tanh", torch.Tensor.tanh: "tanh",
+                    torch.Tensor.sigmoid: "sigmoid"}.get(func)
         if operator is None:
             return func(*args, **kwargs)
         self.check()
@@ -126,11 +135,11 @@ class ElementwiseAdapter(TorchFunctionMode):
             elif not args and set(kwargs) == {"input"}:
                 x = kwargs["input"]
             else:
-                self.record("native", "forward", "signature", operator)
+                self.native_reason("signature", operator)
                 return func(*args, **kwargs)
             inplace = False
         if type(x) is not torch.Tensor:
-            self.record("native", "forward", "tensor_subclass", operator)
+            self.native_reason("tensor_subclass", operator)
             return func(*args, **kwargs)
         spec = InputSpec(x.device.type, str(x.dtype), tuple(x.shape), x.is_contiguous(),
                          x.layout == torch.strided, True, inplace,
@@ -138,7 +147,7 @@ class ElementwiseAdapter(TorchFunctionMode):
         policy = self.policies.get(operator)
         reason = policy.reason(self.environment, spec) if policy is not None else "operator_disabled"
         if reason:
-            self.record("native", "forward", reason, operator)
+            self.native_reason(reason, operator)
             return func(*args, **kwargs)
         return _Elementwise.apply(x, self, operator)
 
@@ -149,7 +158,7 @@ class _Elementwise(torch.autograd.Function):
         ctx.adapter = adapter
         ctx.operator = operator
         out = adapter.target("forward", x, operator=operator)
-        ctx.save_for_backward(out if operator == "sigmoid" else x)
+        ctx.save_for_backward(out if operator in ("sigmoid", "tanh") else x)
         return out
 
     @staticmethod

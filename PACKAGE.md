@@ -2,9 +2,9 @@
 
 ## 用途与现状
 
-版本0.2.0新增配置加载、训练作用域与可安装训练入口。仅支持已核对哈希的device-context昇腾双进程训练脚本，不是通用训练框架。迁移前精确wheel已完成独立NPU三路安装验收；报告位于runtime-team的dev/framework-adapter/docs/训练入口配置接入验证-20261020.md。新构建产物与旧产物以各自哈希区分。
+当前未发布候选0.3.0.dev0，在已发布0.2.0上新增tanh、启动准入、预装包内容身份、严格目标模式与单机双rank步骤门控。训练CLI仍只支持已核对哈希的device-context昇腾双进程脚本，不是通用训练框架。0.2.0历史三路双进程验收见协调仓1020报告；候选算子/模型结果见1023报告，最终步骤门控见1028报告；不同wheel不得混称同一实测产物。发布边界见[RELEASE.md](RELEASE.md)。
 
-这是Python源码/wheel交付，不是新镜像。提供PyTorch eager下SiLU、sigmoid的实验接入与执行前原生保留；不包含内核，不证明完整三级回退。
+这是Python源码/wheel交付，不是新镜像。提供PyTorch eager下SiLU、sigmoid、tanh的实验接入与执行前原生保留；不包含内核，不证明完整三级回退。SDPA暂属协调仓候选评估，尚未接入本包配置。
 本地CPU验证使用已有Python≥3.10、torch、setuptools、wheel及pip，不联网安装依赖，不替换厂商torch。
 镜像基线及标准容器demo保留在runtime-team的dev/framework-adapter/cases/；当前成功组合用ascend-official-unary，训练v3的shmem阻塞单列，不用CPU结果替代硬件验收。
 容器基线按公共baseline.py生成；本地包的`local.baseline.json`只是构建/测试清单，不冒充flagrt.baseline/v1。
@@ -31,7 +31,7 @@ python tools/build_local.py --output /绝对路径/新的交付目录
 资格实验与审核边界见完整源码docs/资格验证与审核流程.md；不提供自动批准或跳过正常准入的参数。当前交付没有新增NPU资格记录。
 runtime需提供synchronize，gems需提供use_gems(include=...)；真实使用必须由启动器核实这些来源和环境身份。
 训练前向/反向须在同一个上下文内，一阶梯度、独占eager进程；异常上抛停止，不重试已经执行的目标。不支持任意并发注册、融合、compile/export或跨芯片热迁移。
-sigmoid反向使用保存的输出；SiLU反向使用保存的输入。未启用的算子及不支持的输入保持原生。事件含operator/backend/stage/reason，聚合计数和逐算子计数分开。
+sigmoid/tanh反向使用保存的输出；SiLU反向使用保存的输入。支持torch/F函数以及sigmoid/tanh的Tensor方法入口，均不包含原地变体或任意ATen调用。默认模式下未启用的算子及不支持的输入保持原生；严格目标模式拒绝所选算子的不合格调用。事件含operator/backend/stage/reason。
 
 硬件回归入口、镜像ID、模型及设备需求见完整runtime-team仓的dev/framework-adapter/cases/ascend-train-v3/README.md（本CPU交付包不复制容器基座或模型）；没有协调空卡和批准资格时不得将本地PASS写成NPU PASS。
 
@@ -48,4 +48,18 @@ python -m torch.distributed.run --standalone --nproc_per_node=2 \
 
 包外配置保留在demo/training-configs，off/on/unqualified三例不默认签发资格。on.json中的/records路径是容器示例，使用方须指向已审核记录及其原始证据。包不包含模型、runtime、FlagGems、编译器或凭证。
 
-已有训练代码也可显式调用`flagrt_adapter.config.load_config`和`flagrt_adapter.training.execute_training`；后者只报告作用域执行结果，上游任务判据需调用方另外核对。此接口依然受eager独占作用域、一阶梯度等限制。
+已有训练代码也可调用`load_config`和`execute_training`。传入`validate`回调时，上游判据必须通过才能写PASS；不传时报告明确标为scope-only。CLI已接入上游TRAIN_LEG_PASS检查，仍须由集成汇总检查真实内核计数。此接口依然受eager独占作用域、一阶梯度等限制。
+
+## 启动语义
+
+schema 1保持兼容；schema 2可增加布尔字段`require_target`。默认false允许合法的无资格输入保留原生；true要求所有声明的dtype/shape通过前反向资格，运行中遇到不合格调用即停止，训练结束还检查每个所选算子前反向命中。没有命中不能算目标通过。
+
+关闭开关不需要FlagGems。缺少可选包或已知不兼容时，允许降级模式可在原生环境继续；严格模式返回BLOCKED。原生运行时故障、损坏配置/证据、已经发生的导入或执行异常均停止，不能catch后盲目原生重试。导入失败可能已改变进程状态，须重启worker处理。
+
+源码安装核对干净Git工作树；无Git的预装包使用`package-sha256:…`内容身份，需要独立审核记录。仅有相同版本号不视为相同资格。身份采集不自动颁发passed。
+
+## 单机双rank步骤门控候选（2026-10-28）
+
+当前本地0.3.0.dev0候选的训练CLI默认启用`step_guard`，仅支持已锁定的device-context入口、一个主机/两个local rank、每步一次Tensor.backward和AdamW.step。使用DC_OUT_DIR下独立的step-control目录和torchrun唯一run ID；只支持两个worker都能访问的本机文件系统，不宣称跨主机/NFS适用。
+
+反向完成并同步设备后，两rank共同通过backward门；梯度通信完成并同步设备后，再共同通过update门，才允许调用优化器。异常发布独立ABORT文件，对端检查到即抛错；缺rank等待30秒后失败。目录/marker禁止复用，不改公共源码和算子，不自动重试。此设计不提供优化器释放后的原子回滚，不能解决所有进程/设备硬故障。CPU控制与NPU验证状态分别以日期报告为准；同版本候选有不同wheel哈希，必须锁定具体产物。

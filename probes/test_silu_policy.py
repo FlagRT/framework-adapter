@@ -78,6 +78,26 @@ class PolicyTests(unittest.TestCase):
                          capabilities=(replace(self.capability, environment=env),))
         self.assertEqual(policy.reason(env, self.spec), "known_compile_failure")
 
+    def test_kunlun_requires_its_own_evidence(self):
+        env = replace(self.env, chip="P800", backend="kunlunxin", device_type="cuda",
+                      backend_version="vendor-test-build")
+        spec = replace(self.spec, device="cuda")
+        policy = replace(self.policy, expected=env)
+        self.assertEqual(policy.reason(env, spec), "capability_unverified")
+        record = replace(self.capability, environment=env)
+        policy = replace(policy, capabilities=(record,))
+        self.assertIsNone(policy.reason(env, spec))
+        self.assertEqual(policy.reason(env, self.spec), "device")
+
+    def test_cuda_interface_does_not_admit_unknown_vendor(self):
+        for backend, device in (("ascend", "cuda"), ("kunlunxin", "npu"),
+                                ("nvidia", "cuda"), ("unknown", "cuda")):
+            env = replace(self.env, backend=backend, device_type=device)
+            policy = replace(self.policy, expected=env,
+                             capabilities=(replace(self.capability, environment=env),))
+            self.assertEqual(policy.reason(env, replace(self.spec, device=device)),
+                             "environment_unverified")
+
 
 if __name__ == "__main__":
     unittest.main()

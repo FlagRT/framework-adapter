@@ -8,7 +8,7 @@ from .startup import prepare_policies, TargetBlocked
 
 
 def execute_training(entry, config, records, actual, runtime, gems, report_path,
-                     *, provider_reason=None, validate=None, identity=None):
+                     *, provider_reason=None, validate=None, identity=None, workload=None):
     report_path=Path(report_path)
     if report_path.exists():
         raise ValueError('Refusing to overwrite adapter report')
@@ -17,7 +17,7 @@ def execute_training(entry, config, records, actual, runtime, gems, report_path,
             'operators':list(config['operators']),'environment':actual.__dict__,
             'provider_identity':identity, 'acceptance':'external' if validate else 'scope-only'}
     try:
-        policies, report['startup'] = prepare_policies(config, records, actual, provider_reason)
+        policies, report['startup'] = prepare_policies(config, records, actual, provider_reason, workload=workload)
         scope=ElementwiseAdapter(policies,actual,runtime,gems)
         with scope:
             runpy.run_path(str(entry),run_name='__main__')
@@ -29,8 +29,10 @@ def execute_training(entry, config, records, actual, runtime, gems, report_path,
         if validate:
             report['upstream'] = validate()
         report['status']='PASS'
-    except TargetBlocked:
+    except TargetBlocked as exc:
         report['status']='BLOCKED'
+        if exc.report is not None:
+            report['startup'] = exc.report
         report['error']=traceback.format_exc()
         raise
     except BaseException:

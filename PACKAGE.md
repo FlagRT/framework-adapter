@@ -2,7 +2,9 @@
 
 ## 用途与现状
 
-当前未发布候选0.3.0.dev0，在已发布0.2.0上新增tanh、启动准入、预装包内容身份、严格目标模式与单机双rank步骤门控。训练CLI仍只支持已核对哈希的device-context昇腾双进程脚本，不是通用训练框架。0.2.0历史三路双进程验收见协调仓1020报告；候选算子/模型结果见1023报告，最终步骤门控见1028报告；不同wheel不得混称同一实测产物。发布边界见[RELEASE.md](RELEASE.md)。
+当前源码候选0.3.0.dev2，包含厂商与设备接口独立准入、旧昇腾记录兼容读取及schema 3模型审核。训练CLI仍只支持已核对哈希的device-context昇腾双进程脚本，不是通用训练框架。0.2.0历史三路双进程验收见协调仓1020报告；0.3.0.dev0算子/模型结果见1023报告，最终步骤门控见1028报告；不同wheel不得混称同一实测产物。发布边界见[RELEASE.md](RELEASE.md)。
+
+dev0→dev2迁移：旧七字段JSON审核记录由load_records转换为ascend/npu身份；Python的Environment关键字torch_npu已改为backend_version，不兼容直接传旧关键字或读取旧同名属性。七个位置参数调用仍表示旧昇腾身份。处理旧环境字典时使用records.environment_from_record，不能直接Environment(**旧字典)。P800必须显式给出backend=kunlunxin、device_type=cuda，不能借用昇腾资格。
 
 这是Python源码/wheel交付，不是新镜像。提供PyTorch eager下SiLU、sigmoid、tanh的实验接入与执行前原生保留；不包含内核，不证明完整三级回退。SDPA暂属协调仓候选评估，尚未接入本包配置。
 本地CPU验证使用已有Python≥3.10、torch、setuptools、wheel及pip，不联网安装依赖，不替换厂商torch。
@@ -54,12 +56,14 @@ python -m torch.distributed.run --standalone --nproc_per_node=2 \
 
 schema 1保持兼容；schema 2可增加布尔字段`require_target`。默认false允许合法的无资格输入保留原生；true要求所有声明的dtype/shape通过前反向资格，运行中遇到不合格调用即停止，训练结束还检查每个所选算子前反向命中。没有命中不能算目标通过。
 
+schema 3另要求`workload_reviews`（相对配置的审核JSON路径，或null）。集成层使用`measured_workload`从实际模型文件、训练条件、算子组合生成身份，传给`prepare_policies(..., workload=identity)`或`execute_training(..., workload=identity)`。缺身份/匹配审核返回workload_unverified，已失败/撤销返回workload_denied；严格模式抛TargetBlocked并携带startup报告。模型批准不能代替单算子资格。原训练CLI未提供此身份采集，P800集成case为参考入口。
+
 关闭开关不需要FlagGems。缺少可选包或已知不兼容时，允许降级模式可在原生环境继续；严格模式返回BLOCKED。原生运行时故障、损坏配置/证据、已经发生的导入或执行异常均停止，不能catch后盲目原生重试。导入失败可能已改变进程状态，须重启worker处理。
 
 源码安装核对干净Git工作树；无Git的预装包使用`package-sha256:…`内容身份，需要独立审核记录。仅有相同版本号不视为相同资格。身份采集不自动颁发passed。
 
 ## 单机双rank步骤门控候选（2026-10-28）
 
-当前本地0.3.0.dev0候选的训练CLI默认启用`step_guard`，仅支持已锁定的device-context入口、一个主机/两个local rank、每步一次Tensor.backward和AdamW.step。使用DC_OUT_DIR下独立的step-control目录和torchrun唯一run ID；只支持两个worker都能访问的本机文件系统，不宣称跨主机/NFS适用。
+自0.3.0.dev0起训练CLI默认启用`step_guard`，dev2保留该机制；仅支持已锁定的device-context入口、一个主机/两个local rank、每步一次Tensor.backward和AdamW.step。使用DC_OUT_DIR下独立的step-control目录和torchrun唯一run ID；只支持两个worker都能访问的本机文件系统，不宣称跨主机/NFS适用。
 
 反向完成并同步设备后，两rank共同通过backward门；梯度通信完成并同步设备后，再共同通过update门，才允许调用优化器。异常发布独立ABORT文件，对端检查到即抛错；缺rank等待30秒后失败。目录/marker禁止复用，不改公共源码和算子，不自动重试。此设计不提供优化器释放后的原子回滚，不能解决所有进程/设备硬故障。CPU控制与NPU验证状态分别以日期报告为准；同版本候选有不同wheel哈希，必须锁定具体产物。

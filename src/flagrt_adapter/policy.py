@@ -14,16 +14,22 @@ KNOWN_FAILED_IMAGES = {
 class Environment:
     chip: str
     torch: str
-    torch_npu: str
+    backend_version: str
     gems_revision: str
     image_id: str = ""
     triton: str = ""
     compiler_build: str = ""
+    # A CUDA-shaped interface alone does not identify a chip vendor. Legacy
+    # seven-field records mean Ascend/NPU only, never an implicit XPU approval.
+    backend: str = "ascend"
+    device_type: str = "npu"
 
     def complete(self):
-        return all(isinstance(value, str) and value.strip()
+        return (all(isinstance(value, str) and value.strip()
                    and value.strip().lower() not in ("unverified", "unknown", "unavailable")
                    for value in self.__dict__.values())
+                and (self.backend, self.device_type) in
+                {("ascend", "npu"), ("kunlunxin", "cuda")})
 
 
 @dataclass(frozen=True)
@@ -72,7 +78,9 @@ class OperatorPolicy:
             return "experimental_disabled"
         if actual != self.expected:
             return "environment_mismatch"
-        if spec.device != "npu":
+        if not actual.complete():
+            return "environment_unverified"
+        if spec.device != actual.device_type:
             return "device"
         if not spec.exact_tensor:
             return "tensor_subclass"
@@ -88,8 +96,6 @@ class OperatorPolicy:
             return "empty_or_scalar"
         if spec.shape not in self.shapes:
             return "shape"
-        if not actual.complete():
-            return "environment_unverified"
         if (self.operator, actual.image_id) in KNOWN_FAILED_IMAGES:
             return "known_compile_failure"
         # Both stages must be qualified before forward: training must not discover

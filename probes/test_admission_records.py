@@ -31,6 +31,37 @@ class RecordTests(unittest.TestCase):
         self.assertEqual(record.shape, (2, 3))
         self.assertEqual(record.status, "passed")
 
+    def test_legacy_record_is_only_ascend(self):
+        identity = self.item['environment']
+        identity['torch_npu'] = identity.pop('backend_version')
+        identity.pop('backend'); identity.pop('device_type')
+        record, = self.load()
+        self.assertEqual(record.environment.backend, 'ascend')
+        self.assertEqual(record.environment.device_type, 'npu')
+        self.assertEqual(record.environment.backend_version, 'test')
+
+    def test_explicit_kunlun_record(self):
+        self.item['environment'].update(backend='kunlunxin', device_type='cuda', chip='P800')
+        record, = self.load()
+        self.assertEqual(record.environment.backend, 'kunlunxin')
+        self.assertEqual(record.environment.device_type, 'cuda')
+
+    def test_partial_or_mixed_vendor_schema_denied(self):
+        original = dict(self.item['environment'])
+        for field in ('backend', 'device_type', 'backend_version'):
+            self.item['environment'] = dict(original)
+            self.item['environment'].pop(field)
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, 'schema'):
+                self.load()
+        self.item['environment'] = dict(original, torch_npu='extra')
+        with self.assertRaisesRegex(ValueError, 'schema'):
+            self.load()
+
+    def test_invalid_backend_device_pair(self):
+        self.item['environment'].update(backend='kunlunxin', device_type='npu')
+        with self.assertRaisesRegex(ValueError, 'Unverified'):
+            self.load()
+
     def test_changed_evidence(self):
         (self.root / "result.txt").write_text("changed")
         with self.assertRaisesRegex(ValueError, "hash mismatch"):

@@ -12,6 +12,24 @@ from pathlib import Path
 from .policy import Capability, Environment
 
 
+def environment_from_record(identity):
+    """Read explicit vendor identities or the exact legacy Ascend-only schema."""
+    current = {f.name for f in fields(Environment)}
+    legacy = (current - {"backend", "device_type", "backend_version"}) | {"torch_npu"}
+    if not isinstance(identity, dict):
+        raise ValueError("Incomplete environment schema")
+    if set(identity) == legacy:
+        identity = dict(identity)
+        identity["backend_version"] = identity.pop("torch_npu")
+        identity.update(backend="ascend", device_type="npu")
+    elif set(identity) != current:
+        raise ValueError("Incomplete environment schema")
+    environment = Environment(**identity)
+    if not environment.complete():
+        raise ValueError("Unverified environment identity")
+    return environment
+
+
 def load_records(path):
     path = Path(path).resolve()
     data = json.loads(path.read_text())
@@ -26,12 +44,7 @@ def load_records(path):
                     "evidence", "evidence_sha256", "status", "revision"}
         if not isinstance(item, dict) or set(item) != required:
             raise ValueError("Unexpected capability fields")
-        identity = item["environment"]
-        if not isinstance(identity, dict) or set(identity) != {f.name for f in fields(Environment)}:
-            raise ValueError("Incomplete environment schema")
-        environment = Environment(**identity)
-        if not environment.complete():
-            raise ValueError("Unverified environment identity")
+        environment = environment_from_record(item["environment"])
         if item["status"] not in ("passed", "failed", "revoked", "unknown"):
             raise ValueError("Unknown capability status")
         if type(item["revision"]) is not int or item["revision"] < 1:

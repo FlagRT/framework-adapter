@@ -1,5 +1,6 @@
 """Startup/reporting controls; fake environments never issue NPU qualification."""
 import json
+from dataclasses import replace
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -9,7 +10,7 @@ import _adapter_package
 from flagrt_adapter import Environment, Capability, InputSpec
 from flagrt_adapter.config import load_config
 from flagrt_adapter.startup import (provider_precheck, package_identity,
-                                   prepare_policies, TargetBlocked, StrictPolicy)
+                                   package_content_identity, prepare_policies, TargetBlocked, StrictPolicy)
 from flagrt_adapter.training import execute_training
 
 
@@ -50,6 +51,16 @@ class StartupTests(unittest.TestCase):
         with self.assertRaises(TargetBlocked):
             prepare_policies(self.config,(self.cap,),self.env)
 
+    def test_kunlun_startup_uses_declared_device(self):
+        env = replace(self.env, chip='P800', backend='kunlunxin', device_type='cuda')
+        cap = replace(self.cap, environment=env)
+        self.config['require_target'] = True
+        policies, report = prepare_policies(self.config, (cap,), env)
+        self.assertEqual(report['checks'][0]['decision'], 'target')
+        self.assertIsNone(policies['silu'].reason(env, InputSpec('cuda','torch.float32',(2,3),True)))
+        with self.assertRaises(TargetBlocked):
+            prepare_policies(self.config, (self.cap,), env)
+
     def test_strict_rejects_unqualified_runtime_input(self):
         self.config['require_target'] = True
         policies,_ = prepare_policies(self.config,(self.cap,),self.env)
@@ -67,6 +78,25 @@ class StartupTests(unittest.TestCase):
             self.assertEqual(package_identity(init)[0],a)
             (p/'kernel.py').write_text('kernel=2\n')
             self.assertNotEqual(package_identity(init)[0],a)
+
+    def test_explicit_content_identity_never_claims_git_commit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp); (root/'.git').mkdir()
+            p=root/'src/flag_gems'; p.mkdir(parents=True)
+            init=p/'__init__.py'; init.write_text('version=1\n')
+            identity, detail=package_content_identity(init)
+            self.assertTrue(identity.startswith('package-sha256:'))
+            self.assertEqual(detail['kind'],'installed-content')
+            (p/'new_kernel.py').write_text('kernel=1\n')
+            self.assertNotEqual(package_content_identity(init)[0],identity)
+
+    def test_default_identity_still_rejects_dirty_git(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp); (root/'.git').mkdir()
+            init=root/'__init__.py'; init.write_text('')
+            with patch('flagrt_adapter.startup.subprocess.check_output',return_value='?? output.tar.gz\n'):
+                with self.assertRaisesRegex(TargetBlocked,'Dirty provider'):
+                    package_identity(init)
 
     def test_schema_two_and_bad_strict_configs(self):
         with tempfile.TemporaryDirectory() as tmp:

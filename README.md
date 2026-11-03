@@ -1,6 +1,6 @@
 # framework-adapter
 
-FlagRT框架算子接入与安全回退的独立交付包。Python分发名`flagrt-framework-adapter`，导入名`flagrt_adapter`。当前源码候选0.3.0.dev0；历史标签v0.2.0保留。候选按精确提交使用，不是正式稳定版。
+FlagRT框架算子接入与安全回退的独立交付包。Python分发名`flagrt-framework-adapter`，导入名`flagrt_adapter`。当前源码候选0.3.0.dev2，历史dev0提交和v0.2.0标签保留。候选按精确提交构建安装，不是正式稳定版或PyPI发布。
 
 本仓是功能代码唯一维护位置；runtime-team只保留环境baseline/demo、模型集成测试、运行报告和历史实验探针。没有把device-context、FlagGems或模型代码复制进本仓。
 
@@ -10,6 +10,8 @@ FlagRT框架算子接入与安全回退的独立交付包。Python分发名`flag
 - 不满足输入/环境/审核记录条件时保持原生；目标执行异常停止，不盲目重试。
 - 配置驱动的device-context双进程训练入口，仅接受已核对脚本哈希。
 - 启动前识别可选依赖与已知失败组合；schema 2可要求目标，资格不足返回BLOCKED。预装包使用内容身份，不伪造Git提交。
+- schema 3增加模型审核：精确环境、模型文件、实际训练配置及所选算子组合必须匹配，且单算子资格仍需通过。已知失败走原生，严格模式在训练前阻断；不自动判断在线精度。旧schema 1/2不含模型审核。
+- 准入身份显式区分厂商与框架设备接口：ascend/npu和kunlunxin/cuda不能互用资格。兼容旧昇腾JSON；P800实测状态以协调仓报告为准，训练CLI未扩至P800。
 - 不宣称完整三级回退、训练v3兼容、多芯片或任意模型支持。
 
 ## 本地构建验证
@@ -20,9 +22,9 @@ FlagRT框架算子接入与安全回退的独立交付包。Python分发名`flag
 python tools/build_local.py --output /absolute/path/to/new-output
 ```
 
-离线构建wheel、隔离安装，69项CPU控制及示例/入口检查；不安装或覆盖厂商torch。输出保留源码/依赖/命令/哈希，可从source目录独立重建。安装使用`pip install --no-deps --no-index <wheel>`。
+离线构建wheel、隔离安装并执行CPU控制及示例/入口检查；具体测试数以该次构建结果为准；不安装或覆盖厂商torch。输出保留源码/依赖/命令/哈希，可从source目录独立重建。安装使用`pip install --no-deps --no-index <wheel>`。
 
-训练调用、环境前提和限制见[PACKAGE.md](PACKAGE.md)，资格审核见[说明](docs/资格验证与审核流程.md)。配置例子在demo/training-configs；测试在probes，包实现仅在src。
+训练调用、环境前提和限制见[PACKAGE.md](PACKAGE.md)，资格审核见[说明](docs/资格验证与审核流程.md)，三路线设计见[方案与接口入口](docs/README.md)。配置例子在demo/training-configs；测试在probes，包实现仅在src。
 
 ## 验证来源
 

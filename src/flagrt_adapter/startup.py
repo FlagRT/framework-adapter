@@ -1,5 +1,5 @@
 """Startup admission without executing a target kernel or issuing qualifications."""
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 import hashlib
 import importlib.util
 from pathlib import Path
@@ -11,6 +11,9 @@ from .policy import InputSpec, KNOWN_FAILED_IMAGES
 
 class TargetBlocked(RuntimeError):
     """A requested target is not admitted; this is not a successful target run."""
+    def __init__(self, message, report=None):
+        super().__init__(message)
+        self.report = report
 
 
 @dataclass(frozen=True)
@@ -73,6 +76,18 @@ def package_identity(module_file):
                 raise TargetBlocked('Imported provider is not tracked in its checkout')
             revision = subprocess.check_output(git + ['rev-parse', 'HEAD'], text=True).strip()
             return revision, {'kind': 'git', 'root': str(root), 'revision': revision}
+    return package_content_identity(module_file)
+
+
+def package_content_identity(module_file):
+    """Fingerprint loaded package bytes, not a claim of clean Git provenance.
+
+    Also usable by an image-pinned launcher after explicitly auditing inert
+    build artifacts outside a baked package. This does NOT approve any kernel,
+    ignore source changes in package_identity(), or identify external libraries.
+    The launcher must separately pin the image and runtime dependencies.
+    """
+    package = Path(module_file).resolve().parent
     digest = hashlib.sha256()
     count = 0
     for path in sorted(package.rglob('*')):
@@ -88,21 +103,23 @@ def package_identity(module_file):
     return value, {'kind': 'installed-content', 'root': str(package), 'files': count, 'identity': value}
 
 
-def prepare_policies(config, records, actual, provider_reason=None):
-    policies = policies_from_config(config, records, actual)
+def prepare_policies(config, records, actual, provider_reason=None, *, workload=None):
+    policies = policies_from_config(config, records, actual, workload=workload)
     if config['enabled'] and provider_reason:
         policies = {name: FixedReasonPolicy(name, provider_reason) for name in policies}
     checks = []
     for name, spec in config['operators'].items():
         for shape in spec['shapes']:
             for dtype in spec['dtypes']:
-                reason = policies[name].reason(actual, InputSpec('npu', dtype, tuple(shape), True))
+                reason = policies[name].reason(actual, InputSpec(actual.device_type, dtype, tuple(shape), True))
                 checks.append(dict(operator=name, shape=shape, dtype=dtype,
                                    decision='native' if reason else 'target', reason=reason))
     strict = config.get('require_target', False)
+    report = {'require_target': strict, 'checks': checks, 'provider_reason': provider_reason,
+              'workload_required': config.get('schema') == 3,
+              'workload': asdict(workload) if workload is not None else None}
     if strict and (not checks or any(c['reason'] for c in checks)):
-        raise TargetBlocked('Target required but startup admission rejected: ' + str(checks))
+        raise TargetBlocked('Target required but startup admission rejected: ' + str(checks), report)
     if strict:
         policies = {name: StrictPolicy(policy) for name, policy in policies.items()}
-    return policies, {'require_target': strict, 'checks': checks,
-                      'provider_reason': provider_reason}
+    return policies, report

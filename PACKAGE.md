@@ -2,7 +2,9 @@
 
 ## 用途与现状
 
-当前源码候选0.3.0.dev2，包含厂商与设备接口独立准入、旧昇腾记录兼容读取及schema 3模型审核。训练CLI仍只支持已核对哈希的device-context昇腾双进程脚本，不是通用训练框架。0.2.0历史三路双进程验收见协调仓1020报告；0.3.0.dev0算子/模型结果见1023报告，最终步骤门控见1028报告；不同wheel不得混称同一实测产物。发布边界见[RELEASE.md](RELEASE.md)。
+源码候选0.3.0.dev3：在dev2基础上，为固定公共训练入口增加真实模型身份采集和schema 3审核。当前CLI使用已核对哈希的device-context昇腾双进程脚本。0.2.0历史三路双进程验收见协调仓1020报告；0.3.0.dev0算子/模型结果见1023报告，最终步骤门控见1028报告。dev3公共入口结果见协调仓《公共训练入口模型审核接入-20261104》，发布与构建身份见package.lock.json。发布说明见[RELEASE.md](RELEASE.md)。
+
+11-04新增入口锁定公共719de8c的proto_train_leg.py（67c53656…）及model_path.py（308109da…）；旧ecc84d…入口仍保持历史行为。新入口必须schema 3，显式DC_MODEL，实际解析目录只读挂载；读取全部模型文件内容、runtime/adapter Python源码、库版本、训练参数和确定性设置，输出workload_rankN.json再核审核。只支持本地标准Transformers模型，拒绝auto_map自定义/远程代码；不自动签发通过，不用DeepFM单卡审核代替Qwen双卡审核。模型/源码在执行期间必须冻结，内容摘要不是防恶意篡改签名。开启成功还须对应算子资格和实际调用证据。
 
 dev0→dev2迁移：旧七字段JSON审核记录由load_records转换为ascend/npu身份；Python的Environment关键字torch_npu已改为backend_version，不兼容直接传旧关键字或读取旧同名属性。七个位置参数调用仍表示旧昇腾身份。处理旧环境字典时使用records.environment_from_record，不能直接Environment(**旧字典)。P800必须显式给出backend=kunlunxin、device_type=cuda，不能借用昇腾资格。
 
@@ -56,7 +58,7 @@ python -m torch.distributed.run --standalone --nproc_per_node=2 \
 
 schema 1保持兼容；schema 2可增加布尔字段`require_target`。默认false允许合法的无资格输入保留原生；true要求所有声明的dtype/shape通过前反向资格，运行中遇到不合格调用即停止，训练结束还检查每个所选算子前反向命中。没有命中不能算目标通过。
 
-schema 3另要求`workload_reviews`（相对配置的审核JSON路径，或null）。集成层使用`measured_workload`从实际模型文件、训练条件、算子组合生成身份，传给`prepare_policies(..., workload=identity)`或`execute_training(..., workload=identity)`。缺身份/匹配审核返回workload_unverified，已失败/撤销返回workload_denied；严格模式抛TargetBlocked并携带startup报告。模型批准不能代替单算子资格。原训练CLI未提供此身份采集，P800集成case为参考入口。
+schema 3另要求`workload_reviews`（相对配置的审核JSON路径，或null）。集成层使用`measured_workload`从实际模型文件、训练条件、算子组合生成身份，传给`prepare_policies(..., workload=identity)`或`execute_training(..., workload=identity)`。缺身份/匹配审核返回workload_unverified，已失败/撤销返回workload_denied；严格模式抛TargetBlocked并携带startup报告。模型批准仍需匹配单算子资格。dev3公共入口CLI已提供身份采集；P800集成case提供另一种集成参考。
 
 关闭开关不需要FlagGems。缺少可选包或已知不兼容时，允许降级模式可在原生环境继续；严格模式返回BLOCKED。原生运行时故障、损坏配置/证据、已经发生的导入或执行异常均停止，不能catch后盲目原生重试。导入失败可能已改变进程状态，须重启worker处理。
 

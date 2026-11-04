@@ -13,7 +13,8 @@ import sys
 
 TESTS = ("test_silu_policy.py", "test_silu_training_adapter.py",
          "test_admission_records.py", "test_multi_operator.py", "test_training_config.py",
-         "test_startup.py", "test_model_safety.py", "test_step_guard.py", "test_workload.py")
+         "test_startup.py", "test_model_safety.py", "test_step_guard.py", "test_workload.py",
+         "test_public_entry.py")
 COMPAT = ("_adapter_package.py", "silu_policy.py", "silu_training_adapter.py", "admission_records.py")
 
 

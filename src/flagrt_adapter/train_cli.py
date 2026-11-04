@@ -14,6 +14,8 @@ from flagrt_adapter.step_guard import StepCoordinator, TrainingStepGuard
 from flagrt_adapter.config import load_config
 from flagrt_adapter import Environment
 from flagrt_adapter.startup import provider_precheck, package_identity
+from flagrt_adapter.public_entry import (ENTRY_SHA as PUBLIC_ENTRY_SHA,
+    resolve_public_model, measure_public_workload)
 
 ENTRY_SHA='ecc84d076a2b6d3716d6d48052c09fdf5fb43f94df6a97e22ace015db2e481b4'
 
@@ -25,8 +27,12 @@ def main():
     config,records=load_config(args.config)
     root=Path(os.environ['DC_ROOT']).resolve()
     entry=root/'runtime/proto/proto_train_leg.py'
-    if hashlib.sha256(entry.read_bytes()).hexdigest()!=ENTRY_SHA:
+    entry_sha=hashlib.sha256(entry.read_bytes()).hexdigest()
+    measured_entry=entry_sha==PUBLIC_ENTRY_SHA
+    if entry_sha not in (ENTRY_SHA, PUBLIC_ENTRY_SHA):
         p.error('Training entry changed; review it before updating the pinned hash')
+    if measured_entry and config['schema']!=3:
+        p.error('Current public entry requires schema 3 model review; legacy config is not approval')
     if int(os.environ.get('WORLD_SIZE','0'))!=2 or os.environ.get('DC_BACKEND')!='ascend':
         p.error('Current integration is qualified only for two-rank ascend training')
     if int(os.environ.get('LOCAL_WORLD_SIZE','0'))!=2 or int(os.environ.get('GROUP_RANK','0'))!=0:
@@ -38,6 +44,14 @@ def main():
     report_path=output/f'adapter_rank{rank}.json'
     if report_path.exists() or (output/f'train_leg_result_rank{rank}.json').exists():
         p.error('Use a fresh output directory')
+    model=None
+    if measured_entry:
+        entry,model=resolve_public_model(root,os.environ.get('DC_MODEL'))
+        # Resolve once. A later refs/main change must not select another model.
+        os.environ['DC_MODEL']=str(model)
+        os.environ.setdefault('DC_DIST_BT','hccl')
+        os.environ['HF_HUB_OFFLINE']='1'
+        os.environ['TRANSFORMERS_OFFLINE']='1'
     sys.path.insert(0,str(root))
     import runtime
     import torch
@@ -48,6 +62,19 @@ def main():
     # Fixed across all three configurations, not a model/operator code change.
     torch.manual_seed(1234)
     torch.use_deterministic_algorithms(True)
+    workload=None
+    if measured_entry:
+        from dataclasses import asdict
+        execution={'deterministic_algorithms':torch.are_deterministic_algorithms_enabled(),
+                   'matmul_allow_tf32':torch.backends.cuda.matmul.allow_tf32,
+                   'cudnn_allow_tf32':torch.backends.cudnn.allow_tf32}
+        versions={name:metadata.version(name) for name in
+                  ('torch','torch-npu','transformers','tokenizers','safetensors')}
+        workload,measurement=measure_public_workload(root,model,os.environ,
+            config['operators'],versions,execution)
+        measurement['workload']=asdict(workload)
+        with (output/f'workload_rank{rank}.json').open('x') as f:
+            json.dump(measurement,f,indent=2)
     gems=None
     revision=triton_version=compiler='unavailable'
     provider_reason=provider_precheck(config,os.environ.get('FLAGRT_VERIFIED_IMAGE_ID',''))
@@ -83,7 +110,8 @@ def main():
         coordinator=StepCoordinator(output/'step-control',rank,run_id=os.environ.get('TORCHELASTIC_RUN_ID',''))
         with TrainingStepGuard(torch,lambda: runtime.synchronize(local_rank),coordinator):
             execute_training(entry,config,records,actual,runtime,gems,report_path,
-                             provider_reason=provider_reason,validate=validate,identity=identity)
+                             provider_reason=provider_reason,validate=validate,identity=identity,
+                             workload=workload)
         print(f'ADAPTER_TRAIN_PASS rank={rank}',flush=True)
     finally:
         logger.removeHandler(handler)

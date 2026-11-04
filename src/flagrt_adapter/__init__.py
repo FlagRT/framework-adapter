@@ -2,5 +2,5 @@
 from .policy import Capability, Environment, InputSpec, OperatorPolicy, SiluPolicy
 from .records import load_records
 
-__version__ = "0.3.0.dev2"
+__version__ = "0.3.0.dev3"
 __all__ = ["Capability", "Environment", "InputSpec", "OperatorPolicy", "SiluPolicy", "load_records"]

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "flagrt-framework-adapter"
-version = "0.3.0.dev2"
+version = "0.3.0.dev3"
 description = "Experimental fail-closed eager operator adapter; no kernels bundled"
 requires-python = ">=3.10"
 

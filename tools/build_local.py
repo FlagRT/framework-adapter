@@ -14,7 +14,8 @@ import sys
 TESTS = ("test_silu_policy.py", "test_silu_training_adapter.py",
          "test_admission_records.py", "test_multi_operator.py", "test_training_config.py",
          "test_startup.py", "test_model_safety.py", "test_step_guard.py", "test_workload.py",
-         "test_public_entry.py")
+         "test_public_entry.py", "test_training_callback.py", "test_environment_overlay.py",
+         "test_embedding.py", "test_embedding_config.py")
 COMPAT = ("_adapter_package.py", "silu_policy.py", "silu_training_adapter.py", "admission_records.py")
 
 
@@ -93,6 +94,7 @@ def main():
             run(test[:-3], [sys.executable, "-B", "-m", "unittest", "discover",
                            "-s", str(tests), "-p", test, "-v"], env)
         run("demo", [sys.executable, "-B", str(output / "demo/native_cpu.py")], env)
+        run("callback-demo", [sys.executable, "-B", str(output / "demo/training_callback_cpu.py")], env)
         run("training-cli-help", [sys.executable, "-B", "-m", "flagrt_adapter.train_cli", "--help"], env)
         run("training-console-help", [str(installed / "bin/flagrt-adapter-train"), "--help"], env)
         # Snapshot hash changes invalidate the report, even if tests were green.

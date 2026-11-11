@@ -4,10 +4,16 @@ from dataclasses import dataclass
 
 # Observed 2026-10-16: this exact unmodified image fails SiLU compilation
 # (missing shmem). Do not let a mistakenly supplied positive record override it.
-# Image changes are new qualification work, not an invitation to patch this image.
+# An explicitly measured repair is a different environment; qualification is still required.
 KNOWN_FAILED_IMAGES = {
     ("silu", "sha256:e13a15d0d02b86e9cd7b1656df3c6b52838c258f270b6b894a91c2b074da5f15")
 }
+
+
+def known_compile_failure(operator, image_id, compiler_build=''):
+    from .environment import V3_REPAIRED_BUILD
+    return ((operator, image_id) in KNOWN_FAILED_IMAGES
+            and compiler_build != V3_REPAIRED_BUILD)
 
 
 @dataclass(frozen=True)
@@ -29,7 +35,7 @@ class Environment:
                    and value.strip().lower() not in ("unverified", "unknown", "unavailable")
                    for value in self.__dict__.values())
                 and (self.backend, self.device_type) in
-                {("ascend", "npu"), ("kunlunxin", "cuda")})
+                {("ascend", "npu"), ("kunlunxin", "cuda"), ("ppu", "cuda")})
 
 
 @dataclass(frozen=True)
@@ -96,7 +102,7 @@ class OperatorPolicy:
             return "empty_or_scalar"
         if spec.shape not in self.shapes:
             return "shape"
-        if (self.operator, actual.image_id) in KNOWN_FAILED_IMAGES:
+        if known_compile_failure(self.operator, actual.image_id, actual.compiler_build):
             return "known_compile_failure"
         # Both stages must be qualified before forward: training must not discover
         # an unsupported backward after modifying state or building the graph.

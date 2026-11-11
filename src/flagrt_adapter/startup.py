@@ -6,7 +6,8 @@ from pathlib import Path
 import subprocess
 
 from .config import policies_from_config
-from .policy import InputSpec, KNOWN_FAILED_IMAGES
+from .policy import InputSpec, known_compile_failure
+from .embedding_policy import embedding_signature
 
 
 class TargetBlocked(RuntimeError):
@@ -41,7 +42,7 @@ class StrictPolicy:
         return None
 
 
-def provider_precheck(config, image_id, find_spec=importlib.util.find_spec):
+def provider_precheck(config, image_id, find_spec=importlib.util.find_spec, *, compiler_build=''):
     """Only inspect availability; an import failure later must terminate the worker.
 
     Importing an optional provider may mutate global state, so it is deliberately
@@ -49,7 +50,7 @@ def provider_precheck(config, image_id, find_spec=importlib.util.find_spec):
     """
     if not config['enabled']:
         return 'experimental_disabled'
-    if config['operators'] and all((op, image_id) in KNOWN_FAILED_IMAGES
+    if config['operators'] and all(known_compile_failure(op, image_id, compiler_build)
                                    for op in config['operators']):
         return 'known_compile_failure'
     for name in ('flag_gems', 'triton'):
@@ -109,6 +110,13 @@ def prepare_policies(config, records, actual, provider_reason=None, *, workload=
         policies = {name: FixedReasonPolicy(name, provider_reason) for name in policies}
     checks = []
     for name, spec in config['operators'].items():
+        if name == 'embedding':
+            for raw in spec['signatures']:
+                signature = embedding_signature(raw)
+                reason = policies[name].reason(actual, (signature, actual.device_type))
+                checks.append(dict(operator=name, signature=asdict(signature),
+                                   decision='native' if reason else 'target', reason=reason))
+            continue
         for shape in spec['shapes']:
             for dtype in spec['dtypes']:
                 reason = policies[name].reason(actual, InputSpec(actual.device_type, dtype, tuple(shape), True))
@@ -116,7 +124,7 @@ def prepare_policies(config, records, actual, provider_reason=None, *, workload=
                                    decision='native' if reason else 'target', reason=reason))
     strict = config.get('require_target', False)
     report = {'require_target': strict, 'checks': checks, 'provider_reason': provider_reason,
-              'workload_required': config.get('schema') == 3,
+              'workload_required': config.get('schema') in (3, 4),
               'workload': asdict(workload) if workload is not None else None}
     if strict and (not checks or any(c['reason'] for c in checks)):
         raise TargetBlocked('Target required but startup admission rejected: ' + str(checks), report)

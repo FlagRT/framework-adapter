@@ -1,5 +1,23 @@
 # 实验候选发布记录
 
+## 0.3.0.dev4 源码候选（2026-11-11）
+
+本期交付PPU环境身份隔离、ReLU前反向接入、限定FP32/int64 embedding两输入资格及schema4统一配置、版本化训练回调、cann-shmem补包内容审核。算子内核由外部FlagGems提供，本包负责选择、审核、调用及退出恢复。
+
+PPU Qwen0.6B embedding独立12组通过，模型关闭/开启/缺模型审核各3步、各1863项对照一致。DeepFM ReLU三路通过。PPU三模型原生及安全保留路径已验证；部分SiLU/sigmoid及DeepFM统一embedding配置数值超差，失败审核保留，不随发版解除。
+
+最终运行时代码与11-11 Qwen实测wheel逐文件核对后发布；历史ReLU、训练v3及其他平台结果对应各自实测快照，具体身份由协调仓package.lock.json、日期报告及dev4发布核验摘要维护。178项安装包CPU控制为最终快照验证基线。训练回调仍待device-context联合确认；本次不上传PyPI，不发布新镜像。
+
+训练v3的shmem依赖问题已在固定cann-shmem 1.6.0补包环境通过验证；未补包基座继续拒绝已知失败组合。下面dev3及更早记录中的阻塞说明为历史状态。
+
+## 0.3.0.dev4 本地开发历史（2026-11-04至11-10，当时未发布）
+
+11-10增量：Environment允许独立的ppu/cuda身份，增加4项PPU与旧平台审核隔离控制。安装包共146项CPU控制通过。PPU v2下SiLU/sigmoid三精度的独立资格18组、关闭/开启/缺审核三路18组通过；原始证据在runtime-team的`dev/framework-adapter/docs/PPU算子接入与安全回退验证-20261110.md`及`cases/ppu-unary/`。实测wheel SHA为90c6bf14…；源码快照和完整SHA在该轮local.baseline.json。之后仅整理说明文档，运行时代码未变。本地候选未发布，dev3锁保持不动。
+
+新增`run_training_callback`，使用`flagrt.training-callback/v1-draft`契约。调用方传实际Workload/Environment、schema 3配置、同步训练函数及验收函数；与旧脚本入口共用准入、作用域恢复和报告实现。验收必须返回含布尔passed的有限JSON，失败上抛、不重试。旧CLI保留。
+
+安装包CPU控制128项通过（新增18项）；无卡示例验证关闭、缺审核保留原生各3步，严格缺审核零调用阻断。目标分支使用CPU模拟注册夹具。公共入口的回调位置及多rank职责待device-context确认，具体见[接口草案](docs/公共训练回调接口.md)。
+
 ## 0.3.0.dev3 源码候选（2026-11-04）
 
 新增固定公共训练入口（719de8c）的模型身份采集：实际解析的本地权重/配置、公共runtime与适配包源码、依赖版本、输入/优化器/种子/执行设置。新入口强制schema 3模型审核，拒绝旧schema绕过模型层；旧ecc84d入口兼容行为保留。仍仅昇腾单机双rank，不将P800单卡DeepFM审核移用到Qwen双卡。

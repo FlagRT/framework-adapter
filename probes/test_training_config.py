@@ -42,6 +42,11 @@ class TrainingConfigTests(unittest.TestCase):
         _,records=self.load(records='/nonexistent/records.json')
         self.assertEqual(records,())
 
+    def test_explicit_relu_configuration(self):
+        config,records=self.load(operators={'relu':dict(shapes=[[32,400]],dtypes=['torch.float32'])})
+        self.assertEqual(set(config['operators']),{'relu'})
+        self.assertEqual(records,())
+
     def test_enabled_missing_records_errors(self):
         with self.assertRaises(FileNotFoundError):
             self.load(enabled=True,records='/nonexistent/records.json')

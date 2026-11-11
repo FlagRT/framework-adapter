@@ -89,6 +89,49 @@ class MultiOperatorTests(unittest.TestCase):
         self.assertFalse(self.calls)
         self.assertEqual(adapter.operator_counts[("sigmoid", "flaggems", "forward", "error_no_retry")], 1)
 
+    def test_relu_public_variants_and_zero_derivative(self):
+        for fn in (F.relu, torch.relu, torch.Tensor.relu):
+            with self.subTest(fn=fn):
+                x=torch.tensor([-2.,-0.,0.,1.,3.],requires_grad=True)
+                dy=torch.tensor([1.,2.,3.,4.,5.])
+                expected=fn(x); expected_grad,=torch.autograd.grad(expected,x,dy)
+                with self.adapter(('relu',)) as scope:
+                    result=fn(x); grad,=torch.autograd.grad(result,x,dy)
+                torch.testing.assert_close(result,expected,atol=0,rtol=0)
+                torch.testing.assert_close(grad,expected_grad,atol=0,rtol=0)
+                self.assertEqual(self.calls[-2:],[('relu','threshold_backward')]*2)
+                self.assertEqual(scope.operator_counts[('relu','flaggems','backward','completed')],1)
+
+    def test_relu_nonfinite_keeps_native(self):
+        x=torch.tensor([float('nan'),float('inf'),-1.])
+        with self.adapter(('relu',)) as scope: result=F.relu(x)
+        torch.testing.assert_close(result,F.relu(x),equal_nan=True)
+        self.assertFalse(self.calls)
+        self.assertEqual(scope.operator_counts[('relu','native','forward','nonfinite_input')],1)
+
+    def test_relu_nonfinite_strict_rejects(self):
+        from flagrt_adapter.startup import TargetBlocked
+        scope=self.adapter(('relu',));scope.policies['relu'].strict=True
+        with self.assertRaises(TargetBlocked):
+            with scope:F.relu(torch.tensor([float('nan')]))
+        self.assertFalse(self.calls)
+
+    def test_relu_nonfinite_gradient_stops(self):
+        x=torch.ones(2,requires_grad=True)
+        with self.assertRaisesRegex(RuntimeError,'Nonfinite ReLU gradient'):
+            with self.adapter(('relu',)) as scope:
+                torch.autograd.grad(F.relu(x),x,torch.tensor([float('nan'),1.]))
+        self.assertTrue(scope.failed)
+        self.assertEqual(len(self.calls),1)
+
+    def test_relu_inplace_keeps_native(self):
+        scope=self.adapter(('relu',))
+        scope.policies['relu'].reason=lambda env,spec:'inplace' if spec.inplace else None
+        x=torch.tensor([-1.,2.])
+        with scope: result=F.relu(x,inplace=True)
+        self.assertIs(result,x);self.assertFalse(self.calls)
+        self.assertEqual(scope.operator_counts[('relu','native','forward','inplace')],1)
+
 
 if __name__ == "__main__":
     unittest.main()

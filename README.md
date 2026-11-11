@@ -1,20 +1,23 @@
 # framework-adapter
 
-FlagRT框架算子接入与安全回退的独立交付包。Python分发名`flagrt-framework-adapter`，导入名`flagrt_adapter`。当前源码候选0.3.0.dev2，历史dev0提交和v0.2.0标签保留。候选按精确提交构建安装，不是正式稳定版或PyPI发布。
+FlagRT框架算子接入与安全回退的独立交付包。Python分发名`flagrt-framework-adapter`，导入名`flagrt_adapter`。本期源码候选0.3.0.dev4；历史dev3提交和标签保留。按固定提交构建，实测制品以SHA定位，尚未发布PyPI稳定版。
 
 本仓是功能代码唯一维护位置；runtime-team只保留环境baseline/demo、模型集成测试、运行报告和历史实验探针。没有把device-context、FlagGems或模型代码复制进本仓。
 
 ## 范围
 
-- PyTorch eager下SiLU/sigmoid/tanh逐调用准入、临时注册与恢复、一阶反向。
+- PyTorch eager下SiLU/sigmoid/tanh/ReLU逐调用准入、临时注册与恢复、一阶反向；dev4增加限定embedding接入。
+- ReLU使用`aten.relu`和`aten.threshold_backward(..., 0)`，支持`F.relu`/`torch.relu`/`Tensor.relu`的非原位入口。限定通过审核的形状/精度与有限输入；非有限输入保留原生（严格模式拒绝），反向非有限梯度停止，不盲目原生重试。硬件及模型资格由协调仓日期证据分别给出。
 - 不满足输入/环境/审核记录条件时保持原生；目标执行异常停止，不盲目重试。
 - 配置驱动的device-context双进程训练入口，仅接受已核对脚本哈希。
 - 启动前识别可选依赖与已知失败组合；schema 2可要求目标，资格不足返回BLOCKED。预装包使用内容身份，不伪造Git提交。
 - schema 3增加模型审核：精确环境、模型文件、实际训练配置及所选算子组合必须匹配，且单算子资格仍需通过。已知失败走原生，严格模式在训练前阻断；不自动判断在线精度。旧schema 1/2不含模型审核。
-- 准入身份显式区分厂商与框架设备接口：ascend/npu和kunlunxin/cuda不能互用资格。兼容旧昇腾JSON；P800实测状态以协调仓报告为准，训练CLI未扩至P800。
-- 不宣称完整三级回退、训练v3兼容、多芯片或任意模型支持。
+- 准入身份显式区分ascend/npu、kunlunxin/cuda和ppu/cuda，各自审核记录不能混用。兼容旧昇腾JSON；固定双rank训练CLI仍限昇腾，其他平台使用集成case。
+- 兼容组合及训练v3补包验证以协调仓日期报告为准；完整三级回退、更多模型/框架按计划逐项推进。
 
 ## 本地构建验证
+
+dev4新增schema4，将限定embedding两输入资格、`F.embedding`库调用及稠密一阶反向接入统一配置/启动审核。`FrameworkAdapter`在一个作用域内处理一元算子和embedding，训练回调及脚本入口共用它。旧schema1/2/3和独立`EmbeddingAdapter`保持兼容。PPU Qwen embedding三路通过，DeepFM统一embedding入口超差配置保留原生；逐组合成功/失败证据由协调仓维护。安装包默认不启用目标实现。
 
 使用已有Python≥3.10及torch/setuptools/wheel/pip：
 

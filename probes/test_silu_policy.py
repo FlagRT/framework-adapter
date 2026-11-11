@@ -98,6 +98,39 @@ class PolicyTests(unittest.TestCase):
             self.assertEqual(policy.reason(env, replace(self.spec, device=device)),
                              "environment_unverified")
 
+    def test_ppu_requires_separate_review(self):
+        env = replace(self.env, chip="PPU-ZW810E", backend="ppu", device_type="cuda",
+                      backend_version="ppu-sdk-test")
+        spec = replace(self.spec, device="cuda")
+        policy = replace(self.policy, expected=env)
+        self.assertTrue(env.complete())
+        self.assertEqual(policy.reason(env, spec), "capability_unverified")
+        policy = replace(policy, capabilities=(replace(self.capability, environment=env),))
+        self.assertIsNone(policy.reason(env, spec))
+
+    def test_ppu_cannot_reuse_xpu_review(self):
+        xpu = replace(self.env, chip="P800", backend="kunlunxin", device_type="cuda")
+        ppu = replace(xpu, chip="PPU-ZW810E", backend="ppu")
+        policy = replace(self.policy, expected=ppu,
+                         capabilities=(replace(self.capability, environment=xpu),))
+        self.assertEqual(policy.reason(ppu, replace(self.spec, device="cuda")),
+                         "capability_unverified")
+
+    def test_ppu_cuda_pair_and_unknown_build_are_closed(self):
+        for changes in ({"device_type": "npu"}, {"compiler_build": "unknown"},
+                        {"gems_revision": ""}):
+            env = replace(self.env, chip="PPU-ZW810E", backend="ppu", device_type="cuda")
+            env = replace(env, **changes)
+            self.assertFalse(env.complete())
+
+    def test_ppu_changed_environment_invalidates_review(self):
+        env = replace(self.env, chip="PPU-ZW810E", backend="ppu", device_type="cuda")
+        record = replace(self.capability, environment=env)
+        policy = replace(self.policy, expected=env, capabilities=(record,))
+        self.assertEqual(policy.reason(replace(env, gems_revision="different"),
+                                       replace(self.spec, device="cuda")),
+                         "environment_mismatch")
+
 
 if __name__ == "__main__":
     unittest.main()

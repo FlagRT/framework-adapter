@@ -31,8 +31,8 @@ def main():
     measured_entry=entry_sha==PUBLIC_ENTRY_SHA
     if entry_sha not in (ENTRY_SHA, PUBLIC_ENTRY_SHA):
         p.error('Training entry changed; review it before updating the pinned hash')
-    if measured_entry and config['schema']!=3:
-        p.error('Current public entry requires schema 3 model review; legacy config is not approval')
+    if measured_entry and config['schema'] not in (3, 4):
+        p.error('Current public entry requires schema 3/4 model review; legacy config is not approval')
     if int(os.environ.get('WORLD_SIZE','0'))!=2 or os.environ.get('DC_BACKEND')!='ascend':
         p.error('Current integration is qualified only for two-rank ascend training')
     if int(os.environ.get('LOCAL_WORLD_SIZE','0'))!=2 or int(os.environ.get('GROUP_RANK','0'))!=0:
@@ -77,7 +77,11 @@ def main():
             json.dump(measurement,f,indent=2)
     gems=None
     revision=triton_version=compiler='unavailable'
-    provider_reason=provider_precheck(config,os.environ.get('FLAGRT_VERIFIED_IMAGE_ID',''))
+    from flagrt_adapter.environment import measure_compiler_build
+    if config['enabled'] or os.environ.get('FLAGRT_CANN_SHMEM_WHEEL'):
+        compiler=measure_compiler_build(os.environ.get('FLAGRT_CANN_SHMEM_WHEEL'))
+    provider_reason=provider_precheck(config,os.environ.get('FLAGRT_VERIFIED_IMAGE_ID',''),
+                                      compiler_build=compiler)
     identity=None
     if config['enabled'] and provider_reason is None:
         import flag_gems as gems
@@ -85,18 +89,13 @@ def main():
         revision,identity=package_identity(gems.__file__)
         identity.update(gems_file=str(gems.__file__),triton_file=str(triton.__file__))
         triton_version=triton.__version__
-        builds=[]
-        for name in ('flagtree','triton-ascend'):
-            try: builds.append(name+'=='+metadata.version(name))
-            except metadata.PackageNotFoundError: pass
-        compiler=';'.join(builds)
     actual=Environment(torch.npu.get_device_name(local_rank),torch.__version__,metadata.version('torch-npu'),
         revision,os.environ.get('FLAGRT_VERIFIED_IMAGE_ID',''),triton_version,compiler)
     hits=Counter()
     class Handler(logging.Handler):
         def emit(self,record):
             message=record.getMessage()
-            if message in {f'GEMS {op} {stage}' for op in ('SILU','SIGMOID','TANH') for stage in ('FORWARD','BACKWARD')}:
+            if message in {f'GEMS {op} {stage}' for op in ('SILU','SIGMOID','TANH','RELU','EMBEDDING') for stage in ('FORWARD','BACKWARD')}:
                 hits[message]+=1
     handler=Handler(); logger=logging.getLogger('flag_gems')
     logger.setLevel(logging.DEBUG); logger.addHandler(handler)

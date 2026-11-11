@@ -21,6 +21,7 @@ from .startup import TargetBlocked
 _lock = threading.Lock()
 _active = threading.local()
 _signature = inspect.signature(F.silu)
+_relu_signature = inspect.signature(F.relu)
 
 
 class ElementwiseAdapter(TorchFunctionMode):
@@ -31,7 +32,7 @@ class ElementwiseAdapter(TorchFunctionMode):
     """
     def __init__(self, policies, environment, runtime, gems):
         super().__init__()
-        if set(policies) - {"silu", "sigmoid", "tanh"}:
+        if set(policies) - {"silu", "sigmoid", "tanh", "relu"}:
             raise ValueError("Unsupported operator")
         for name, policy in policies.items():
             if getattr(policy, "operator", None) != name:
@@ -88,7 +89,10 @@ class ElementwiseAdapter(TorchFunctionMode):
         if not _lock.acquire(blocking=False):
             self.failed = True
             raise RuntimeError("Concurrent registration rejected")
-        ops = (operator, operator + "_backward")
+        # ATen ReLU's first-order derivative is threshold_backward(..., 0),
+        # not a nonexistent relu_backward dispatcher entry.
+        backward_op = "threshold_backward" if operator == "relu" else operator + "_backward"
+        ops = (operator, backward_op)
         before = {}
         try:
             before = {op: torch._C._dispatch_dump_table("aten::" + op) for op in ops}
@@ -97,7 +101,8 @@ class ElementwiseAdapter(TorchFunctionMode):
                 if stage == "forward":
                     out = getattr(torch.ops.aten, operator).default(x)
                 else:
-                    out = getattr(torch.ops.aten, operator + "_backward").default(grad, x)
+                    args = (grad, x, 0) if operator == "relu" else (grad, x)
+                    out = getattr(torch.ops.aten, backward_op).default(*args)
                 self.runtime.synchronize(x.device.index)
             if out.shape != x.shape or out.dtype != x.dtype or out.device != x.device:
                 raise RuntimeError("Target output contract violation")
@@ -121,12 +126,14 @@ class ElementwiseAdapter(TorchFunctionMode):
         kwargs = kwargs or {}
         operator = {F.silu: "silu", F.sigmoid: "sigmoid", torch.sigmoid: "sigmoid",
                     F.tanh: "tanh", torch.tanh: "tanh", torch.Tensor.tanh: "tanh",
-                    torch.Tensor.sigmoid: "sigmoid"}.get(func)
+                    torch.Tensor.sigmoid: "sigmoid", F.relu: "relu", torch.relu: "relu",
+                    torch.Tensor.relu: "relu"}.get(func)
         if operator is None:
             return func(*args, **kwargs)
         self.check()
-        if operator == "silu":
-            bound = _signature.bind(*args, **kwargs)
+        if operator == "silu" or func is F.relu:
+            signature = _signature if operator == "silu" else _relu_signature
+            bound = signature.bind(*args, **kwargs)
             bound.apply_defaults()
             x, inplace = bound.arguments["input"], bound.arguments["inplace"]
         else:
@@ -148,6 +155,11 @@ class ElementwiseAdapter(TorchFunctionMode):
         reason = policy.reason(self.environment, spec) if policy is not None else "operator_disabled"
         if reason:
             self.native_reason(reason, operator)
+            return func(*args, **kwargs)
+        # This provider's ReLU uses x > 0; NaN semantics may differ from native.
+        # Keep nonfinite forward inputs native (strict mode rejects instead).
+        if operator == "relu" and not bool(torch.isfinite(x).all()):
+            self.native_reason("nonfinite_input", operator)
             return func(*args, **kwargs)
         return _Elementwise.apply(x, self, operator)
 
@@ -173,6 +185,9 @@ class _Elementwise(torch.autograd.Function):
         if not grad.is_contiguous() or grad.dtype != x.dtype or grad.device != x.device:
             adapter.failed = True
             raise RuntimeError("Unadmitted gradient; abort step without native retry")
+        if ctx.operator == "relu" and not bool(torch.isfinite(grad).all()):
+            adapter.failed = True
+            raise RuntimeError("Nonfinite ReLU gradient; abort step without native retry")
         return adapter.target("backward", x, grad, operator=ctx.operator), None, None
 
 

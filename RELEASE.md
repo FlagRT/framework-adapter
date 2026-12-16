@@ -1,4 +1,10 @@
-# 实验候选发布记录
+# 框架接入组件发布记录
+
+## 0.4.0（2026-12-17）
+
+[GitHub Release 与安装包](https://github.com/FlagRT/framework-adapter/releases/tag/framework-adapter-v0.4.0) · [使用说明](v0.4/README.md)。训练和推理统一通过 `flagrt_adapter.attach` 接入，按模块和能力规则选择实现，退出恢复并提供调用与原生保留统计。沿用已验证的预览版运行时代码，本次更新版本和发布说明。未新增芯片算子准入，不是对旧版训练 CLI 的原地升级。
+
+以下为 0.3 及更早版本的历史记录。
 
 ## 0.3.0.dev4 源码候选（2026-11-11）
 

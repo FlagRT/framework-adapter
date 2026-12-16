@@ -1,5 +1,7 @@
 # framework-adapter 本地交付包
 
+> **0.4.0** 请用 [Release 附件](https://github.com/FlagRT/framework-adapter/releases/tag/framework-adapter-v0.4.0) 或按 [v0.4 说明](v0.4/README.md) 安装。下文的根目录构建工具和命令仅适用于旧版。
+
 ## 用途与现状
 
 本期源码候选0.3.0.dev4新增版本化训练回调入口、PPU身份、ReLU及schema4 embedding配置。启动器提供实际模型/配置身份、同步训练函数及结果判据，适配包统一负责准入、作用域和报告；旧CLI继续可用。接入契约及待确认项见[公共训练回调接口](docs/公共训练回调接口.md)，无卡运行示例为`python demo/training_callback_cpu.py`。双rank通信和步骤门控由调用方保留，不由这个回调自动创建。

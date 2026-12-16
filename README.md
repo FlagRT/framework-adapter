@@ -1,8 +1,8 @@
 # framework-adapter
 
-**[v0.4 训推接入预览（0.4.0a2）](v0.4/README.md)**：新组件、单测和安装入口独立放在 `v0.4/`。在已有 PyTorch 和构建依赖的独立环境，从仓库根目录运行 `python -m pip install --no-index --no-deps --no-build-isolation ./v0.4`。根目录的 `pip install .` 仍是 0.3，两版不能混装。
+**[框架接入 v0.4.0](https://github.com/FlagRT/framework-adapter/releases/tag/framework-adapter-v0.4.0)** · [训推接入与能力范围](v0.4/README.md)。优先安装 Release 的 wheel。若从本仓源码构建，请在预装 PyTorch 和构建依赖的独立环境执行 `python -m pip install --no-index --no-deps --no-build-isolation ./v0.4`。根目录的 `pip install .` 仍是 0.3，两版不能混装。
 
-这是源码预览，不是稳定版或新镜像。未配置能力表时保留原生。昇腾 910C 上 Qwen3 的 FlagGems RMSNorm 整模异步训练未通过，请保留原生，不要点名启用。
+这是组件发布，不是镜像发布。未配置能力表时保留原生。昇腾 910C 上 Qwen3 的 FlagGems RMSNorm 整模异步训练未通过，请保留原生，不要点名启用。
 
 ## 0.3 版本
 

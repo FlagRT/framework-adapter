@@ -1,7 +1,13 @@
-# flagrt-framework-adapter 0.4.0a2 · 本地预览
+# flagrt-framework-adapter 0.4.0 · 框架接入与安全回退
 
-在预装 PyTorch 的 Python 3.10+ 环境用 `python -m pip install --no-index --no-deps <wheel>`。
-不安装或改写厂商 torch。与 0.3 共用导入名，请用独立环境；不替换旧镜像。当前 0.4 没有内置硬件放行项。
+在预装 PyTorch 的 Python 3.10+ 独立环境中，下载 [Release](https://github.com/FlagRT/framework-adapter/releases/tag/framework-adapter-v0.4.0) 的 wheel，进入下载目录运行：
+
+```sh
+python -m pip install --no-index --no-deps ./flagrt_framework_adapter-0.4.0-py3-none-any.whl
+python -c "from importlib.metadata import version; import flagrt_adapter; print(version('flagrt-framework-adapter'))"
+```
+
+组件沿用宿主的 PyTorch、设备插件和算子库。0.3 与 0.4 共用分发名和导入名，接口不同，勿混装。默认无硬件放行项；训练或推理不传能力表时保留原生并统计原因。昇腾 910C 上 Qwen3 的 FlagGems RMSNorm 异步整模训练尚未通过，请保留原生。
 
 ```python
 import flagrt_adapter as fa
@@ -40,5 +46,5 @@ print(run.report()["summary"])
 - 匹配精确的 `nn.SiLU`、`nn.Sigmoid` 和按需启用的 Transformers `SiLUActivation`。不拦截函数、子类、原地实现、融合、编译图或 vLLM；原地保留原生。已有实例 forward 拒绝覆盖。FSDP/FSDP2、DataParallel 和先包 DDP 不支持，不改参数、分片或梯度钩子。退出恢复本次绑定，冲突报错，不覆盖别人新写的 forward。
 - 宿主通过 `runtime.current()` 提供后端 name 和 device_type，通过 Config 提供**实际**芯片和镜像标识；审核方另给 Capability（Stack + 数据范围）。组件匹配 torch、库版本及以上标识；不自行鉴别宿主镜像或推断芯片型号。仅匹配后解析库函数。训练要求 backward 资格；动态输入只查元数据，混合精度和连续化复制按能力显式允许。prefer_native 只用于同环境有性能依据的择优回退。无资格与性能较差不是一回事。
 - `report()` 为进程内 JSON 汇总。modules 是挂载实例数，policy 是入口决策（recommended、opt_in 或原生原因），ops 是实际分算子计数。summary 的 calls = target + native + errors，native_reasons 按原因分组。含完成的重算调用，不等同于反向次数、异步执行完成或数值通过。执行错误向外抛，不重试；调用方负责异步错误检查及多进程联停。可交给诊断工具读取，未接入 FlagPerf 上传端。
-- 离线 `mode="audit"` 另传 `flagrt_adapter.audit.Workload`：预期和实测指纹由外层分别提供，按模块路径核输入形状和 dtype、检查有限值及退出时 dispatcher。旧版严格逐次及梯度审核继续在原冻结环境单独复核；本预览不迁移历史资格，不把 audit 计入性能。
+- 离线 `mode="audit"` 另传 `flagrt_adapter.audit.Workload`：预期和实测指纹由外层分别提供，按模块路径核输入形状和 dtype、检查有限值及退出时 dispatcher。旧版严格逐次及梯度审核继续在原冻结环境单独复核；本版不迁移历史资格，不把 audit 计入性能。
 - 本地：`PYTHONPATH=src python -B -m unittest discover -s tests`。DDP 测试需要 Gloo 本机回环，单进程可追加 `-p test_binding.py`。示例和实际结果由集成目录维护。

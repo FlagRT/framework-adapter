@@ -1,5 +1,11 @@
 # framework-adapter
 
+**[v0.4 训推接入预览（0.4.0a2）](v0.4/README.md)**：新组件、单测和安装入口独立放在 `v0.4/`。在已有 PyTorch 和构建依赖的独立环境，从仓库根目录运行 `python -m pip install --no-index --no-deps --no-build-isolation ./v0.4`。根目录的 `pip install .` 仍是 0.3，两版不能混装。
+
+这是源码预览，不是稳定版或新镜像。未配置能力表时保留原生。昇腾 910C 上 Qwen3 的 FlagGems RMSNorm 整模异步训练未通过，请保留原生，不要点名启用。
+
+## 0.3 版本
+
 FlagRT框架算子接入与安全回退的独立交付包。Python分发名`flagrt-framework-adapter`，导入名`flagrt_adapter`。本期源码候选0.3.0.dev4；历史dev3提交和标签保留。按固定提交构建，实测制品以SHA定位，尚未发布PyPI稳定版。
 
 本仓是功能代码唯一维护位置；runtime-team只保留环境baseline/demo、模型集成测试、运行报告和历史实验探针。没有把device-context、FlagGems或模型代码复制进本仓。

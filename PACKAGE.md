@@ -1,6 +1,6 @@
 # framework-adapter 本地交付包
 
-> **0.4.0** 请用 [Release 附件](https://github.com/FlagRT/framework-adapter/releases/tag/framework-adapter-v0.4.0) 或按 [v0.4 说明](v0.4/README.md) 安装。下文的根目录构建工具和命令仅适用于旧版。
+> **0.4.0** 使用 [Release 附件](https://github.com/FlagRT/framework-adapter/releases/tag/framework-adapter-v0.4.0)。仓根构建和历史标签的区别见[安装说明](README.md)。以下工具和命令仅用于复现 [0.3.0.dev4](https://github.com/FlagRT/framework-adapter/tree/78358ab05da16878e91fa5775b3859ba0ba479d2)，勿在当前工作线上使用旧打包脚本。
 
 ## 用途与现状
 

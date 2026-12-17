@@ -1,10 +1,29 @@
-# framework-adapter
+# framework-adapter 0.4.0
 
-**[框架接入 v0.4.0](https://github.com/FlagRT/framework-adapter/releases/tag/framework-adapter-v0.4.0)** · [训推接入与能力范围](v0.4/README.md)。优先安装 Release 的 wheel。若从本仓源码构建，请在预装 PyTorch 和构建依赖的独立环境执行 `python -m pip install --no-index --no-deps --no-build-isolation ./v0.4`。根目录的 `pip install .` 仍是 0.3，两版不能混装。
+[Release 附件](https://github.com/FlagRT/framework-adapter/releases/tag/framework-adapter-v0.4.0) · [训练和推理接口](v0.4/README.md) · [发布记录](RELEASE.md)
 
-这是组件发布，不是镜像发布。未配置能力表时保留原生。昇腾 910C 上 Qwen3 的 FlagGems RMSNorm 整模异步训练未通过，请保留原生，不要点名启用。
+**离线镜像请固定安装 Release 的 wheel。** 昇腾、平头哥、昆仑芯共用这一份纯 Python 包。需预装 Python ≥3.10、PyTorch 和相应设备环境；不要与同名 0.3 版混装。在新环境中下载附件，核对 SHA-256 再安装：
 
-## 0.3 版本
+```sh
+set -e
+printf '%s  %s\n' '11bf3699d9c15e6370d125483490f4258718b43f27b6c89fab9bb1eeb9a5f166' 'flagrt_framework_adapter-0.4.0-py3-none-any.whl' | sha256sum -c -
+python -m pip install --no-index --no-deps ./flagrt_framework_adapter-0.4.0-py3-none-any.whl
+python -c "from importlib.metadata import version; import flagrt_adapter as fa; assert version('flagrt-framework-adapter')=='0.4.0' and callable(fa.attach)"
+```
+
+**源码入口有版本区别。** 当前工作线的根目录与 `./v0.4` 都从 `v0.4/src` 构建 0.4.0。历史发布标签 [`99902b5`](https://github.com/FlagRT/framework-adapter/tree/99902b5112f87bec6a44ae4157bd8001bf4ddcfe/v0.4) 未改，标签的根目录仍为 0.3。需要从源码安装时，以下命令对这两种检出都适用（已预装构建工具）：
+
+```sh
+python -m pip install --no-index --no-deps --no-build-isolation ./v0.4
+python -IB -m unittest discover -s v0.4/tests -v
+```
+
+未配置能力表时保留原生。昇腾 910C 上 Qwen3 的 FlagGems RMSNorm 整模异步训练尚未通过，保留原生。本包不依赖历史 vLLM 插件补丁。组件发布不代表新镜像或真机模型验收完成。
+
+<details>
+<summary>0.3 历史用法（复现时使用旧提交，不用于本次镜像）</summary>
+
+以下内容仅对应 [0.3 源码快照](https://github.com/FlagRT/framework-adapter/tree/78358ab05da16878e91fa5775b3859ba0ba479d2)。旧 `src/`、CLI、`tools/build_local.py` 与 `probes/` 不属于 0.4.0，不要把旧目录加进当前环境的 PYTHONPATH。
 
 FlagRT框架算子接入与安全回退的独立交付包。Python分发名`flagrt-framework-adapter`，导入名`flagrt_adapter`。本期源码候选0.3.0.dev4；历史dev3提交和标签保留。按固定提交构建，实测制品以SHA定位，尚未发布PyPI稳定版。
 
@@ -42,3 +61,5 @@ python tools/build_local.py --output /absolute/path/to/new-output
 迁移前0.2.0精确wheel已在910C旧官方镜像上完成无源码挂载的关闭/开启/无资格三组双进程训练，各3步；不是训练v3验收。迁移时包源文件不改算法，重新构建、安装和两仓测试单独验证，不把新wheel哈希冒充旧实测产物。
 
 集成报告由[协调仓](https://github.com/FlagRT/runtime-team/tree/cgu135/framework-adapter/dev/framework-adapter)维护。兼容范围以对应日期报告及固定版本记录为准，不追随未审核的latest。
+
+</details>
